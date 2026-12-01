@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sidepng"
+version = "0.1.0"
+description = "Export Jupyter cell code and outputs side by side in one PNG"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["IPython>=8", "Pillow>=10"]
+keywords = ["jupyter", "ipython", "notebook", "png", "cell-magic"]
+classifiers = [
+ "Development Status :: 3 - Alpha",
+ "Framework :: IPython",
+ "Framework :: Jupyter",
+ "Programming Language :: Python :: 3",
+ "Topic :: Scientific/Engineering :: Visualization",
+]
+
+[project.optional-dependencies]
+widgets = ["ipywidgets>=8"]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+py-modules = ["sidepng"]
