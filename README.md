@@ -21,13 +21,14 @@ Then prepend a cell magic to the code you want to export:
 print("Hello from sidepng")
 ```
 
-`%%sidepng` is an alias. Static outputs show a PNG preview. To save it, install the optional widget extra (`%pip install "sidepng[widgets]"`) and click **导出 PNG**. Without widgets, run this in a separate cell:
+`%%sidepng` is an alias. With the optional widget extra (`%pip install "sidepng[widgets]"`), a widget-capable kernel displays native output and a separate **导出 PNG** button. The button saves the file on the kernel and provides a download link in the notebook. Without widgets, a PNG preview is shown. To save from a separate cell:
 
 ```python
 from sidepng import sidepng_export
 sidepng_export("result.png")
 ```
 
+- If the browser renders a button but clicks do not reach the kernel, `%%sp result.png --web` provides a plain browser download link on trusted notebook frontends, without a widget callback (up to 8 MiB; snapshot taken when the cell runs). `%%sp result.png --png` forces the PNG preview.
 - Captures text, errors, rich display, and inline raster plots. Use `%matplotlib inline` when plotting with Matplotlib.
 - Live widgets remain interactive in the notebook. Export includes supported widget values and outputs already synchronized to the kernel. PNG does not preserve interaction, browser-only state, animation, web layout, or media playback. Unsupported outputs are labeled; an SVG-only display uses a static fallback.
 - Saved images include the cell source and output. Review them before sharing. The optional `--archive` flag additionally embeds captured raw MIME data in the PNG and is **off by default**.
@@ -35,7 +36,7 @@ sidepng_export("result.png")
 
 ## 中文速用
 
-每次新开内核运行一次 `%load_ext sidepng`。要合图的代码格第一行写 `%%sp 结果.png`。静态内容会直接预览；控件保留在 Notebook 里，点「导出 PNG」可保存当时已同步的数值和静态结果。按钮需要 `ipywidgets`，也可以用上面的函数手动保存。
+每次新开内核运行一次 `%load_ext sidepng`。要合图的代码格第一行写 `%%sp 结果.png`。支持组件时，单元格原有输出照常显示，点「导出 PNG」会显示保存位置和下载链接。网页按钮没反应时，用 `%%sp 结果.png --web` 直接生成浏览器下载链接；也可用 `--png` 强制显示合图，或在另一个单元格调用 `sidepng_export()` 手动保存。
 
 ## Maintainer release
 

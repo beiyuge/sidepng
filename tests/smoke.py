@@ -24,3 +24,21 @@ with TemporaryDirectory() as temp:
     assert outputs[0]["kind"] == "stdout"
     assert "sidepng smoke test" in outputs[0]["text"]
 print("Wheel imports, both magics register, and PNG export works.")
+
+# Browser fallback uses regular display HTML and doesn't depend on a live comm.
+import base64
+import re
+from io import BytesIO
+
+with capture_output() as cap:
+    result = shell.run_cell("%%sp web.png --web\nprint('native text')\n21 * 2", store_history=True)
+assert result.success
+assert "native text" in cap.stdout
+assert not any("application/vnd.jupyter.widget-view+json" in item.data for item in cap.outputs)
+web_link = next(item.data["text/html"] for item in cap.outputs if "text/html" in item.data)
+assert 'download="web.png"' in web_link
+png = base64.b64decode(re.search(r"data:image/png;base64,([^\"]+)", web_link)[1])
+with Image.open(BytesIO(png)) as im:
+    im.verify()
+assert not Path("web.png").exists()
+print("Native text and browser download link work without ipywidgets.")

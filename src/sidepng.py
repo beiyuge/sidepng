@@ -266,41 +266,87 @@ _SP_ANSI = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]")
 
 
 def _sp_journal(shell, source):
+    """Record the cell while forwarding actual IPython output unchanged."""
     journal = []
+    pub, hook = shell.display_pub, shell.displayhook
+    publish, clear = pub.publish, pub.clear_output
+    result, show_error = hook.write_format_data, shell._showtraceback
+    output_prompt = hook.write_output_prompt
+    display_stream = False
 
-    def publish(data, metadata=None, *args, transient=None, update=False, **kwargs):
-        journal.append({"kind":"display", "data":dict(data), "metadata":metadata or {},
-                        "transient":transient or {}, "update":bool(update)})
+    def record_display(data, metadata=None, transient=None, update=False):
+        journal.append({"kind": "display", "data": dict(data), "metadata": metadata or {},
+                        "transient": transient or {}, "update": bool(update)})
 
-    def clear(wait=False):
-        journal.append({"kind":"clear", "wait":bool(wait)})
+    def publish_live(data, *args, **kwargs):
+        metadata = kwargs.get("metadata", args[0] if args else None)
+        record_display(data, metadata, kwargs.get("transient"), kwargs.get("update", False))
+        return write_without_double_capture(publish, data, *args, **kwargs)
 
-    def show_error(etype, error, formatted):
-        journal.append({"kind":"error", "text":shell.InteractiveTB.stb2text(formatted)})
+    def write_without_double_capture(func, *args, **kwargs):
+        nonlocal display_stream
+        previous, display_stream = display_stream, True
+        try:
+            return func(*args, **kwargs)
+        finally:
+            display_stream = previous
 
-    def noop(*args, **kwargs):
-        pass
+    def result_live(data, metadata=None):
+        record_display(data, metadata)
+        return write_without_double_capture(result, data, metadata)
+
+    def prompt_live():
+        return write_without_double_capture(output_prompt)
+
+    def clear_live(wait=False):
+        journal.append({"kind": "clear", "wait": bool(wait)})
+        return write_without_double_capture(clear, wait=wait)
+
+    def error_live(etype, error, formatted):
+        journal.append({"kind": "error", "text": shell.InteractiveTB.stb2text(formatted)})
+        return write_without_double_capture(show_error, etype, error, formatted)
 
     class Writer(_SPWriter):
-        def write(self, s):
-            if not isinstance(s, str):
-                return self.write_bytes(s)
-            return super().write(s)
+        def __init__(self, stream, kind):
+            super().__init__(journal, kind)
+            self.stream = stream
+            self.encoding = stream.encoding or "utf-8"
+            self.errors = getattr(stream, "errors", None) or "replace"
 
-    pub, hook = shell.display_pub, shell.displayhook
+        def write(self, s):
+            if not display_stream:
+                super().write(s)
+            return self.stream.write(s)
+
+        def flush(self):
+            return self.stream.flush()
+
+        def isatty(self):
+            return self.stream.isatty()
+
+        def fileno(self):
+            return self.stream.fileno()
+
+        @property
+        def buffer(self):
+            # Binary access is uncommon in notebooks. Preserve the stream's native API.
+            return self.stream.buffer
+
+        def __getattr__(self, name):
+            return getattr(self.stream, name)
+
     with ExitStack() as stack:
-        stack.enter_context(patch.object(pub, "publish", publish))
-        stack.enter_context(patch.object(pub, "clear_output", clear))
-        stack.enter_context(patch.object(shell, "_showtraceback", show_error))
-        for name in ("start_displayhook", "write_output_prompt", "finish_displayhook"):
-            stack.enter_context(patch.object(hook, name, noop))
-        stack.enter_context(patch.object(hook, "write_format_data", publish))
-        stack.enter_context(redirect_stdout(Writer(journal, "stdout")))
-        stack.enter_context(redirect_stderr(Writer(journal, "stderr")))
+        stack.enter_context(patch.object(pub, "publish", publish_live))
+        stack.enter_context(patch.object(pub, "clear_output", clear_live))
+        stack.enter_context(patch.object(shell, "_showtraceback", error_live))
+        stack.enter_context(patch.object(hook, "write_format_data", result_live))
+        stack.enter_context(patch.object(hook, "write_output_prompt", prompt_live))
+        stack.enter_context(redirect_stdout(Writer(sys.stdout, "stdout")))
+        stack.enter_context(redirect_stderr(Writer(sys.stderr, "stderr")))
         res = shell.run_cell(source, store_history=False)
     error = res.error_before_exec or res.error_in_exec
     if error and not any(event["kind"] == "error" for event in journal):
-        journal.append({"kind":"error","text":"".join(traceback.format_exception(
+        journal.append({"kind": "error", "text": "".join(traceback.format_exception(
             type(error), error, error.__traceback__))})
     return journal
 
@@ -422,16 +468,6 @@ _SP_WIDGET = "application/vnd.jupyter.widget-view+json"
 _SP_EXPORTS = {}
 
 
-def _sp_replayable(event):
-    if event["kind"] != "display":
-        return False
-    data = event["data"]
-    return any(m.startswith(("application/vnd.", "audio/", "video/")) or
-               m == "application/javascript" for m in data) or bool(
-        re.search(r"(?i)<\s*(?:script|iframe|audio|video|canvas)\b",
-                  str(data.get("text/html", ""))))
-
-
 def _sp_widget_state(data):
     widget = data.get(_SP_WIDGET)
     if not isinstance(widget, dict):
@@ -526,9 +562,87 @@ def sidepng_export(path=None, *, archive=None):
     return _sp_export(source, events, number, path or default, opt_in if archive is None else archive)
 
 
+def _sp_capture_only(shell, source):
+    journal = []
+
+    def publish(data, metadata=None, *args, transient=None, update=False, **kwargs):
+        journal.append({"kind":"display", "data":dict(data), "metadata":metadata or {},
+                        "transient":transient or {}, "update":bool(update)})
+
+    def clear(wait=False):
+        journal.append({"kind":"clear", "wait":bool(wait)})
+
+    def show_error(etype, error, formatted):
+        journal.append({"kind":"error", "text":shell.InteractiveTB.stb2text(formatted)})
+
+    def noop(*args, **kwargs):
+        pass
+
+    class Writer(_SPWriter):
+        def write(self, s):
+            if not isinstance(s, str):
+                return self.write_bytes(s)
+            return super().write(s)
+
+    pub, hook = shell.display_pub, shell.displayhook
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(pub, "publish", publish))
+        stack.enter_context(patch.object(pub, "clear_output", clear))
+        stack.enter_context(patch.object(shell, "_showtraceback", show_error))
+        for name in ("start_displayhook", "write_output_prompt", "finish_displayhook"):
+            stack.enter_context(patch.object(hook, name, noop))
+        stack.enter_context(patch.object(hook, "write_format_data", publish))
+        stack.enter_context(redirect_stdout(Writer(journal, "stdout")))
+        stack.enter_context(redirect_stderr(Writer(journal, "stderr")))
+        res = shell.run_cell(source, store_history=False)
+    error = res.error_before_exec or res.error_in_exec
+    if error and not any(event["kind"] == "error" for event in journal):
+        journal.append({"kind":"error","text":"".join(traceback.format_exception(
+            type(error), error, error.__traceback__))})
+    return journal
+
+
+
+_SP_INLINE_DOWNLOAD_LIMIT = 8 * 1024 * 1024
+
+
+def _sp_download_html(blob, path):
+    """A plain browser link. No JavaScript or second kernel callback is needed."""
+    from html import escape
+    from urllib.parse import quote
+
+    filename = escape(path.name, quote=True)
+    if len(blob) <= _SP_INLINE_DOWNLOAD_LIMIT:
+        href = "data:image/png;base64," + base64.b64encode(blob).decode("ascii")
+    elif not path.is_absolute() and ".." not in path.parts:
+        href = "./" + quote(path.as_posix(), safe="/")
+    else:
+        return ""
+    return f'<a download="{filename}" href="{href}">下载 PNG</a>'
+
+
 def _sp_magic(line, cell):
     shell = get_ipython()
     number = max(1, shell.execution_count-1)
+    flags = set()
+    while flag := re.search(r"(?:^|\s)--(archive|png|web)\s*$", line):
+        flags.add(flag.group(1))
+        line = line[:flag.start()]
+    dest = line.strip().strip('"').strip("'") or f"sidepng-{number}.png"
+    archive = "archive" in flags
+
+
+    web = "web" in flags and "png" not in flags
+    button = None
+    if not web and "png" not in flags and getattr(shell, "kernel", None) is not None:
+        try:
+            import ipywidgets as W
+            button = W.Button(description="导出 PNG", icon="download", button_style="primary")
+            status = W.HTML()
+        except (ImportError, AttributeError, RuntimeError):
+            button = None
+    live = button is not None or web
+
     with ExitStack() as stack:
         # Preserve existing output formats but add a PNG alternative for inline charts.
         try:
@@ -546,60 +660,69 @@ def _sp_magic(line, cell):
                 stack.callback(restore)
         except ImportError:
             pass
-        events = _sp_journal(shell, cell)
-    line, archive = re.subn(r"(?:^|\s)--archive\s*$", "", line)
-    dest = line.strip().strip('"').strip("'") or f"sidepng-{number}.png"
-    _SP_EXPORTS["last"] = cell, events, number, dest, bool(archive)
-    live = [event for event in events if _sp_replayable(event)]
-    if live:
-        for event in events:
-            kind = event["kind"]
-            if kind == "display":
-                shell.display_pub.publish(event["data"],metadata=event["metadata"],
-                                          transient=event["transient"],update=event["update"])
-            elif kind == "clear":
-                shell.display_pub.clear_output(wait=event["wait"])
-            else:
-                stream = sys.stdout if kind == "stdout" else sys.stderr
-                stream.write(event["text"])
-                stream.flush()
-    else:
-        # Keep the original immediate preview for non-interactive cells.
+        events = (_sp_journal if live else _sp_capture_only)(shell, cell)
+
+
+    _SP_EXPORTS["last"] = cell, events, number, dest, archive
+
+    if not live:
         try:
             _sp_export(cell, events, number)
-        except ValueError as e:
-            print(e)
-
-    try:
-        import ipywidgets as W
-    except ImportError:
-        print(f"导出：sidepng_export({dest!r})")
+        except (OSError, ValueError) as exc:
+            print(f"合图失败：{exc}")
         return
 
-    button = W.Button(description="导出 PNG", icon="download", button_style="primary")
-    status = W.Output()
+    path = Path(dest).expanduser()
+    if path.suffix.lower() != ".png":
+        path = path.with_suffix(".png")
+
+    if web:
+        from IPython.display import HTML
+        try:
+            blob = _sp_png(cell, events, number, archive)
+            if len(blob) > _SP_INLINE_DOWNLOAD_LIMIT:
+                raise ValueError("网页内嵌下载限 8 MiB，请用 sidepng_export() 保存。")
+            display(HTML(_sp_download_html(blob, path)))
+        except Exception as exc:
+            print(f"导出失败：{exc}")
+        return
+
     def on_export(_):
+        from html import escape
+
         button.disabled = True
-        status.clear_output(wait=True)
-        with status:
-            try:
-                path = _sp_export(cell, events, number, dest, bool(archive))
-                print(f"已保存：{path}")
-                # A relative path in the notebook tree is clickable.
-                from IPython.display import FileLink
-                if not path.is_absolute() and ".." not in path.parts:
-                    display(FileLink(str(path)))
-            except (OSError, ValueError) as e:
-                print(f"导出失败：{e}")
-            finally:
-                button.disabled = False
+        button.description = "正在导出…"
+        status.value = ""
+        try:
+            blob = _sp_png(cell, events, number, archive)
+            path.write_bytes(blob)
+            button.description = "已保存 PNG"
+            button.tooltip = str(path)
+            link = _sp_download_html(blob, path)
+            status.value = f"已保存：<code>{escape(str(path))}</code>" + (f" · {link}" if link else "")
+        except Exception as exc:
+            button.description = "导出失败"
+            button.tooltip = str(exc)
+            status.value = f"导出失败：{escape(str(exc))}"
+        finally:
+            button.disabled = False
+
     button.on_click(on_export)
-    display(button, status)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    display(button, status, include=[_SP_WIDGET])
 
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 def load_ipython_extension(ipython):
     """Register the cell magics in the active IPython kernel."""
+    ipython.push({"sidepng_export": sidepng_export, "sidepng_unpack": sidepng_unpack})
     for alias in ("sidepng", "sp"):
         ipython.register_magic_function(_sp_magic, magic_kind="cell", magic_name=alias)
+
+
+def unload_ipython_extension(ipython):
+    for alias in ("sidepng", "sp"):
+        if ipython.magics_manager.magics["cell"].get(alias) is _sp_magic:
+            ipython.magics_manager.magics["cell"].pop(alias)
