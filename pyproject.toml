@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sidepng"
-version = "0.1.1"
+version = "0.1.2"
 description = "Export Jupyter cell code and outputs side by side in one PNG"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,3 +24,7 @@ widgets = ["ipywidgets>=8"]
 [tool.setuptools]
 package-dir = {"" = "src"}
 py-modules = ["sidepng"]
+packages = ["sidepng_optical"]
+
+[tool.setuptools.package-data]
+sidepng_optical = ["sender.html", "*-LICENSE.txt"]

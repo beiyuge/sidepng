@@ -621,6 +621,57 @@ def _sp_download_html(blob, path):
     return f'<a download="{filename}" href="{href}">下载 PNG</a>'
 
 
+
+_SP_SCANNER_URL = "https://qr.xuanyu.online/"
+
+
+def _sp_sender_html(blob, png_name):
+    from importlib.resources import files
+
+    payload = json.dumps({"name": png_name, "base64": base64.b64encode(blob).decode("ascii")})
+    payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    template = files("sidepng_optical").joinpath("sender.html").read_text(encoding="utf-8")
+    return template.replace("__SIDEPNG_PAYLOAD__", payload, 1).encode("utf-8")
+
+
+def _sp_write_transfer(source, events, number, png_path, out=None):
+    # Only the rendered PNG, no embedded notebook source/output payload.
+    blob = _sp_png(source, events, number, archive=False)
+    html = _sp_sender_html(blob, png_path.with_suffix(".png").name)
+    out = Path(out).expanduser() if out else png_path.with_suffix(".qr.html")
+    if out.suffix.lower() != ".html":
+        out = out.with_suffix(".html")
+    out.write_bytes(html)
+    return out, html
+
+
+def _sp_transfer_link(path, content):
+    from html import escape
+    from urllib.parse import quote
+
+    if len(content) <= _SP_INLINE_DOWNLOAD_LIMIT:
+        href = "data:text/html;charset=utf-8;base64," + base64.b64encode(content).decode("ascii")
+    elif not path.is_absolute() and ".." not in path.parts:
+        href = "./" + quote(path.as_posix(), safe="/")
+    else:
+        return ""
+    return f'<a download="{escape(path.name, quote=True)}" href="{href}">下载发送页</a>'
+
+
+def sidepng_transfer(path=None):
+    """Create an offline QR sender page for the latest %%sp cell."""
+    from html import escape
+    from IPython.display import HTML
+
+    if not _SP_EXPORTS:
+        raise ValueError("先运行一个 %%sidepng 单元格。")
+    source, events, number, dest, _ = _SP_EXPORTS["last"]
+    saved, content = _sp_write_transfer(source, events, number, Path(dest).expanduser(), path)
+    link = _sp_transfer_link(saved, content)
+    display(HTML(f"已生成：<code>{escape(str(saved))}</code>" + (f" · {link}" if link else "")))
+    return saved
+
+
 def _sp_magic(line, cell):
     shell = get_ipython()
     number = max(1, shell.execution_count-1)
@@ -708,16 +759,37 @@ def _sp_magic(line, cell):
             button.disabled = False
 
     button.on_click(on_export)
+    optical = W.Button(description="离线扫码传图", icon="qrcode")
+
+    def on_optical(_):
+        from html import escape
+
+        optical.disabled = True
+        optical.description = "正在生成…"
+        try:
+            out, content = _sp_write_transfer(cell, events, number, path)
+            link = _sp_transfer_link(out, content)
+            scanner = f'<a href="{_SP_SCANNER_URL}" target="_blank" rel="noopener noreferrer">手机扫描器</a>'
+            status.value = f"已生成：<code>{escape(str(out))}</code> · " + (f"{link} · " if link else "") + scanner
+            optical.description = "已生成发送页"
+        except Exception as exc:
+            status.value = f"生成失败：{escape(str(exc))}"
+            optical.description = "生成失败"
+        finally:
+            optical.disabled = False
+
+    optical.on_click(on_optical)
     sys.stdout.flush()
     sys.stderr.flush()
-    display(button, status, include=[_SP_WIDGET])
+    display(button, optical, status, include=[_SP_WIDGET])
 
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 def load_ipython_extension(ipython):
     """Register the cell magics in the active IPython kernel."""
-    ipython.push({"sidepng_export": sidepng_export, "sidepng_unpack": sidepng_unpack})
+    ipython.push({"sidepng_export": sidepng_export, "sidepng_unpack": sidepng_unpack,
+                  "sidepng_transfer": sidepng_transfer})
     for alias in ("sidepng", "sp"):
         ipython.register_magic_function(_sp_magic, magic_kind="cell", magic_name=alias)
 

@@ -42,3 +42,26 @@ with Image.open(BytesIO(png)) as im:
     im.verify()
 assert not Path("web.png").exists()
 print("Native text and browser download link work without ipywidgets.")
+
+# The sender embeds the exact rendered PNG and uses the pinned local assets.
+import json
+import sidepng
+from sidepng import sidepng_transfer
+
+with TemporaryDirectory() as temp:
+    path = Path(temp) / "result.qr.html"
+    with capture_output():
+        assert sidepng_transfer(path) == path
+    html = path.read_text(encoding="utf-8")
+    match = re.search(r'<script type="application/json" id="sidepng-payload">(.*?)</script>', html)
+    payload = json.loads(match[1])
+    content = base64.b64decode(payload["base64"])
+    with Image.open(BytesIO(content)) as im:
+        im.verify()
+    assert b"spNg" not in content
+    assert 'href="https://qr.xuanyu.online/"' in html
+    assert not re.search(r'<script[^>]*\ssrc=', html)
+    escaped = sidepng._sp_sender_html(content, "</script><img>.png").decode("utf-8")
+    assert '</script><img>.png' not in escaped
+    assert json.loads(re.search(r'id="sidepng-payload">(.*?)</script>', escaped)[1])["name"] == "</script><img>.png"
+print("Offline sender loads from package assets and embeds the complete PNG.")
