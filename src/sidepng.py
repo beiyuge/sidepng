@@ -4,6 +4,8 @@ from html.parser import HTMLParser
 from io import BytesIO, StringIO
 import json
 import keyword
+import locale
+import os
 from pathlib import Path
 import re
 import struct
@@ -16,7 +18,72 @@ import zlib
 
 from IPython import get_ipython
 from IPython.display import Image as IPImage, display
-from PIL import Image, ImageDraw, ImageFont, PngImagePlugin
+from PIL import Image, ImageChops, ImageDraw, ImageFont, PngImagePlugin
+
+
+_SP_EN = {
+    '[图片：': '[Image: ',
+    '由 HTML 引用': 'Referenced by HTML',
+    '：需要网页才能显示]': ': requires a browser]',
+    '[GIF：显示首帧，静态图中不播放动画]': '[GIF: first frame shown]',
+    'text/html（动态或矢量内容）': 'text/html (dynamic or vector content)',
+    'Plotly 图表': 'Plotly chart',
+    '曲线': 'Trace',
+    '系列：': 'Series: ',
+    '、': ', ',
+    '[静态图未播放或未渲染：': '[Not rendered in the static export: ',
+    '[空显示输出]': '[Empty display output]',
+    '[显示更新]': '[Display updated]',
+    '[清屏：之前的输出保留在这张图里]': '[Output cleared; earlier output retained in this image]',
+    '[无输出]': '[No output]',
+    '这格输出过大，单张 PNG 会占用过多内存。请把这格拆成几格后再导出。': 'This cell is too large for a single PNG. Split it into smaller cells and try again.',
+    '需要原始 PNG 文件': 'The original PNG file is required',
+    'PNG 数据不完整': 'Incomplete PNG data',
+    '原始输出归档超过 32 MiB': 'The output archive exceeds 32 MiB',
+    '这张图没有 sidepng 原始输出数据。': 'This image does not contain a sidepng output archive.',
+    '原始输出归档过大或不完整': 'The output archive is too large or incomplete',
+    '[私密内容未记录]': '[Private content omitted]',
+    '[导出时的组件值]': '[Widget values at export]',
+    '[导出时的组件输出]': '[Widget output at export]',
+    '原始输出归档超过 32 MiB，请去掉 --archive': 'Output archive exceeds 32 MiB. Remove --archive.',
+    '先运行一个 %%sidepng 单元格': 'Run a %%sidepng cell first',
+    '先运行一个 %%sidepng 单元格。': 'Run a %%sidepng cell first.',
+    '导出 PNG': 'Export PNG',
+    '网页内嵌下载限 8 MiB，请用 sidepng_export() 保存。': 'Inline download is limited to 8 MiB. Save with sidepng_export().',
+    '正在导出…': 'Exporting…',
+    '已保存 PNG': 'PNG saved',
+    '导出失败': 'Export failed',
+    '离线扫码传图': 'Offline QR transfer',
+    '正在生成…': 'Preparing…',
+    '关闭二维码': 'Hide QR codes',
+    '已生成发送页': 'Sender page saved',
+    '生成失败': 'Preparation failed',
+    '下载 PNG': 'Download PNG',
+    '下载发送页': 'Download sender page',
+    '离线动态二维码': 'Offline animated QR codes',
+    '手机扫描器': 'Phone scanner',
+    '本地发送页：': 'Local sender page: ',
+    '已保存：': 'Saved: ',
+    '合图失败：': 'Could not create image: ',
+    '导出失败：': 'Export failed: ',
+    '生成失败：': 'Preparation failed:',
+    '\n系列：': '\nSeries: ',
+    '[导出时的组件值]\n': '[Widget values at export]\n',
+}
+
+
+def _sp_lang():
+    override = os.environ.get("SIDEPNG_LANG", "").strip()
+    if not override:
+        try:
+            override = locale.getlocale()[0] or ""
+        except ValueError:
+            override = ""
+    return "zh-CN" if re.match(r"^zh(?:[-_]|$)", override, re.I) else "en"
+
+
+def _sp_t(message):
+    return message if _sp_lang() == "zh-CN" else _SP_EN.get(message, message)
 
 
 class _SPWriter:
@@ -85,9 +152,9 @@ class _SPHtml(HTMLParser):
             if tag == "li":
                 self.parts.append("• ")
             if tag == "img":
-                self.parts.append("[图片：" + (attrs.get("alt") or "由 HTML 引用") + "]")
+                self.parts.append(_sp_t("[图片：") + (attrs.get("alt") or _sp_t("由 HTML 引用")) + "]")
             if tag in {"iframe", "video", "audio", "canvas"}:
-                self.parts.append("[" + tag + "：需要网页才能显示]")
+                self.parts.append("[" + tag + _sp_t("：需要网页才能显示]"))
 
     def handle_endtag(self, tag):
         if tag in {"script", "style", "svg", "template"}:
@@ -210,7 +277,7 @@ def _sp_bundle(data):
             try:
                 out = [("image", _sp_raster(data[mime]))]
                 if mime == "image/gif":
-                    out.append(("muted", "[GIF：显示首帧，静态图中不播放动画]"))
+                    out.append(("muted", _sp_t("[GIF：显示首帧，静态图中不播放动画]")))
                 return out
             except Exception:
                 continue
@@ -225,7 +292,7 @@ def _sp_bundle(data):
         extras.append("image/svg+xml")
     if data.get("text/html") and re.search(r"(?i)<\s*(?:script|iframe|audio|video|canvas|svg)\b",
                                           str(data["text/html"])):
-        extras.append("text/html（动态或矢量内容）")
+        extras.append(_sp_t("text/html（动态或矢量内容）"))
     out = []
     plain = data.get("text/plain")
     if data.get("text/html"):
@@ -244,12 +311,12 @@ def _sp_bundle(data):
                                        default=repr)))
     plotly = data.get("application/vnd.plotly.v1+json")
     if not out and isinstance(plotly, dict):
-        title = plotly.get("layout", {}).get("title") or "Plotly 图表"
+        title = plotly.get("layout", {}).get("title") or _sp_t("Plotly 图表")
         if isinstance(title, dict):
-            title = title.get("text") or "Plotly 图表"
-        traces = [str(t.get("name") or t.get("type") or "曲线")
+            title = title.get("text") or _sp_t("Plotly 图表")
+        traces = [str(t.get("name") or t.get("type") or _sp_t("曲线"))
                   for t in plotly.get("data", []) if isinstance(t, dict)]
-        out.append(("text", str(title) + ("\n系列：" + "、".join(traces) if traces else "")))
+        out.append(("text", str(title) + (_sp_t("\n系列：") + _sp_t("、").join(traces) if traces else "")))
     if not out and data.get("text/markdown"):
         out.append(("text", str(data["text/markdown"])))
     if not out and plain:
@@ -258,8 +325,8 @@ def _sp_bundle(data):
     if not out or not any(m in supported for m in data):
         extras += [m for m in data if m not in supported and m not in extras]
     if extras:
-        out.append(("muted", "[静态图未播放或未渲染：" + "、".join(extras) + "]"))
-    return out or [("muted", "[空显示输出]")]
+        out.append(("muted", _sp_t("[静态图未播放或未渲染：") + _sp_t("、").join(extras) + "]"))
+    return out or [("muted", _sp_t("[空显示输出]"))]
 
 
 _SP_ANSI = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]")
@@ -370,9 +437,9 @@ def _sp_render(source, journal, number):
         if k == "display":
             blocks = _sp_bundle(event["data"])
             if event.get("update"):
-                blocks.insert(0, ("muted", "[显示更新]"))
+                blocks.insert(0, ("muted", _sp_t("[显示更新]")))
         elif k == "clear":
-            blocks = [("muted", "[清屏：之前的输出保留在这张图里]")]
+            blocks = [("muted", _sp_t("[清屏：之前的输出保留在这张图里]"))]
         else:
             blocks = [(k if k in tint else "text", event["text"])]
         for typ, value in blocks:
@@ -387,7 +454,7 @@ def _sp_render(source, journal, number):
                     used_right = max(used_right, sum(map(_sp_cols,part)))
                     right.append((tint[typ], part, step))
     if not right:
-        right.append((tint["muted"], "[无输出]", step))
+        right.append((tint["muted"], _sp_t("[无输出]"), step))
         used_right = 8
     gutter = max(34, 13*len(str(len(rows)))+12)
     leftw = max(310, round(unit * max((sum(map(_sp_cols,r[3])) for r in rows), default=1)) + gutter + 32)
@@ -397,7 +464,7 @@ def _sp_render(source, journal, number):
     width = rx + rightw + pad
     height = top + max(step * len(rows), sum(r[2] for r in right)) + 18
     if width * height > 100_000_000:
-        raise ValueError("这格输出过大，单张 PNG 会占用过多内存。请把这格拆成几格后再导出。")
+        raise ValueError(_sp_t("这格输出过大，单张 PNG 会占用过多内存。请把这格拆成几格后再导出。"))
     png = Image.new("RGB", (width, height), "#fdfdfd")
     d = ImageDraw.Draw(png)
     d.rectangle((15,17,20,height-17), fill="#2b6ebd")
@@ -436,19 +503,19 @@ def sidepng_unpack(path):
     total = 0
     with Path(path).open("rb") as f:
         if f.read(8) != b"\x89PNG\r\n\x1a\n":
-            raise ValueError("需要原始 PNG 文件")
+            raise ValueError(_sp_t("需要原始 PNG 文件"))
         pieces = []
         while header := f.read(8):
             if len(header) != 8:
-                raise ValueError("PNG 数据不完整")
+                raise ValueError(_sp_t("PNG 数据不完整"))
             size, typ = struct.unpack(">I4s", header)
             if typ == b"spNg":
                 total += size
                 if total > limit:
-                    raise ValueError("原始输出归档超过 32 MiB")
+                    raise ValueError(_sp_t("原始输出归档超过 32 MiB"))
                 chunk = f.read(size)
                 if len(chunk) != size:
-                    raise ValueError("PNG 数据不完整")
+                    raise ValueError(_sp_t("PNG 数据不完整"))
                 pieces.append(chunk)
                 f.seek(4, 1)
             else:
@@ -456,11 +523,11 @@ def sidepng_unpack(path):
             if typ == b"IEND":
                 break
     if not pieces:
-        raise ValueError("这张图没有 sidepng 原始输出数据。")
+        raise ValueError(_sp_t("这张图没有 sidepng 原始输出数据。"))
     comp = zlib.decompressobj()
     raw = comp.decompress(b"".join(pieces), limit + 1)
     if len(raw) > limit or not comp.eof:
-        raise ValueError("原始输出归档过大或不完整")
+        raise ValueError(_sp_t("原始输出归档过大或不完整"))
     return json.loads(raw)
 
 
@@ -485,7 +552,7 @@ def _sp_widget_state(data):
         visited.add(id(w))
         name = type(w).__name__
         if name in {"Password", "FileUpload"}:
-            found.append((name, "[私密内容未记录]"))
+            found.append((name, _sp_t("[私密内容未记录]")))
         elif hasattr(w, "value") and name not in {"Layout", "Style"}:
             value = w.value
             if isinstance(value, (str, int, float, bool, list, tuple, type(None))):
@@ -518,23 +585,23 @@ def _sp_snapshot(events):
         values, widget_output = _sp_widget_state(event["data"])
         if values:
             text = "\n".join(f"{label}: {value}" for label, value in values)
-            result.append({"kind":"stdout", "text":"[导出时的组件值]\n"+text,
+            result.append({"kind":"stdout", "text":_sp_t("[导出时的组件值]\n")+text,
                            "widget_values":values})
         if widget_output:
-            result.append({"kind":"stdout", "text":"[导出时的组件输出]"})
+            result.append({"kind":"stdout", "text":_sp_t("[导出时的组件输出]")})
             result.extend(widget_output)
     return result
 
 
-def _sp_png(source, events, number, archive=False):
-    events = _sp_snapshot(events)
+def _sp_png(source, events, number, archive=False, *, snapshot=True):
+    events = _sp_snapshot(events) if snapshot else events
     picture = _sp_render(source, events, number)
     info = PngImagePlugin.PngInfo()
     if archive:
         serialized = json.dumps({"source":source, "outputs":events}, ensure_ascii=False,
                                 default=_sp_archive_default).encode()
         if len(serialized) > 32 * 1024 * 1024:
-            raise ValueError("原始输出归档超过 32 MiB，请去掉 --archive")
+            raise ValueError(_sp_t("原始输出归档超过 32 MiB，请去掉 --archive"))
         raw = zlib.compress(serialized, 6)
         for offset in range(0, len(raw), 1_000_000):
             info.add(b"spNg", raw[offset:offset+1_000_000], after_idat=True)
@@ -557,7 +624,7 @@ def _sp_export(source, events, number, path=None, archive=False):
 def sidepng_export(path=None, *, archive=None):
     """Export the last %%sidepng cell without the optional button."""
     if not _SP_EXPORTS:
-        raise ValueError("先运行一个 %%sidepng 单元格")
+        raise ValueError(_sp_t("先运行一个 %%sidepng 单元格"))
     source, events, number, default, opt_in = _SP_EXPORTS["last"]
     return _sp_export(source, events, number, path or default, opt_in if archive is None else archive)
 
@@ -618,26 +685,100 @@ def _sp_download_html(blob, path):
         href = "./" + quote(path.as_posix(), safe="/")
     else:
         return ""
-    return f'<a download="{filename}" href="{href}">下载 PNG</a>'
+    return f'<a download="{filename}" href="{href}">{_sp_t("下载 PNG")}</a>'
 
 
 
-_SP_SCANNER_URL = "https://qr.xuanyu.online/"
+_SP_SCANNER_URL = "https://qr.xuanyu.online/v2/binary/"
 
 
-def _sp_sender_html(blob, png_name):
+_SP_QR_WEBP = "application/vnd.sidepng.webp"
+_SP_QR_TILES = "application/vnd.sidepng.tiles-v1+binary"
+
+
+def _sp_lossless_webp(im):
+    out = BytesIO()
+    im.save(out, format="WEBP", lossless=True, method=4)
+    with Image.open(out) as decoded:
+        if decoded.mode != "RGB" or decoded.size != im.size:
+            raise ValueError("Lossless image dimensions changed")
+        if ImageChops.difference(im, decoded).getbbox() is not None:
+            raise ValueError("Lossless image pixels changed")
+    return out.getvalue()
+
+
+def _sp_qr_pixel_tiles(im):
+    w, h = im.size
+    if w * h > 64_000_000 or w < 2 or h < 4:
+        return []
+    bg = im.getpixel((0, 0))
+    middle = w // 2
+    split = [(0, 0, middle, h), (middle, 0, w, h)]
+    band = (h + 3) // 4
+    stripes = [(0, y, w, min(h, y + band)) for y in range(0, h, band)]
+
+    def pack(rects):
+        catalog, data = [], []
+        for x, y, right, bottom in rects:
+            tile = im.crop((x, y, right, bottom))
+            bounds = ImageChops.difference(tile, Image.new("RGB", tile.size, bg)).getbbox()
+            if not bounds:
+                continue
+            exact = tile.crop(bounds)
+            encoded = _sp_lossless_webp(exact)
+            catalog.append([x + bounds[0], y + bounds[1], exact.width, exact.height, len(encoded)])
+            data.append(encoded)
+        head = json.dumps([w, h, bg, catalog], separators=(",", ":")).encode("ascii")
+        return struct.pack(">I", len(head)) + head + b"".join(data)
+
+    results = []
+    for rects in (split, stripes):
+        try:
+            results.append(pack(rects))
+        except (OSError, ValueError):
+            pass
+    return results
+
+
+def _sp_qr_candidates(blob):
+    """No browser layout: transport only already-rendered RGB pixels."""
+    alternatives = {}
+    try:
+        with Image.open(BytesIO(blob)) as im:
+            if im.mode != "RGB" or im.info.get("icc_profile"):
+                return {}
+            try:
+                whole = _sp_lossless_webp(im)
+                if len(whole) < len(blob):
+                    alternatives[_SP_QR_WEBP] = base64.b64encode(whole).decode("ascii")
+            except (OSError, ValueError):
+                pass
+            packed = _sp_qr_pixel_tiles(im)
+            if packed:
+                # Keep both partitions for the sender to compare real QR container sizes.
+                alternatives[_SP_QR_TILES] = [base64.b64encode(v).decode("ascii")
+                                              for v in packed if len(v) < len(blob)]
+                if not alternatives[_SP_QR_TILES]:
+                    del alternatives[_SP_QR_TILES]
+    except (OSError, ValueError, KeyError):
+        pass
+    return alternatives
+
+
+def _sp_sender_html(blob, png_name, candidates=None):
     from importlib.resources import files
 
-    payload = json.dumps({"name": png_name, "base64": base64.b64encode(blob).decode("ascii")})
+    payload = json.dumps({"name": png_name, "base64": base64.b64encode(blob).decode("ascii"),
+                          "auto": candidates or {}, "lang": os.environ.get("SIDEPNG_LANG", "")})
     payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     template = files("sidepng_optical").joinpath("sender.html").read_text(encoding="utf-8")
     return template.replace("__SIDEPNG_PAYLOAD__", payload, 1).encode("utf-8")
 
 
 def _sp_write_transfer(source, events, number, png_path, out=None):
-    # Only the rendered PNG, no embedded notebook source/output payload.
     blob = _sp_png(source, events, number, archive=False)
-    html = _sp_sender_html(blob, png_path.with_suffix(".png").name)
+    candidates = _sp_qr_candidates(blob)
+    html = _sp_sender_html(blob, png_path.with_suffix(".png").name, candidates)
     out = Path(out).expanduser() if out else png_path.with_suffix(".qr.html")
     if out.suffix.lower() != ".html":
         out = out.with_suffix(".html")
@@ -655,20 +796,55 @@ def _sp_transfer_link(path, content):
         href = "./" + quote(path.as_posix(), safe="/")
     else:
         return ""
-    return f'<a download="{escape(path.name, quote=True)}" href="{href}">下载发送页</a>'
+    return f'<a download="{escape(path.name, quote=True)}" href="{href}">{_sp_t("下载发送页")}</a>'
+
+
+def _sp_inline_sender(content):
+    """Use an opaque-origin frame so sender JS cannot access the Notebook."""
+    from html import escape
+
+    if len(content) > _SP_INLINE_DOWNLOAD_LIMIT:
+        return ""
+    html = content.decode("utf-8")
+    marker = """<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+    <style>
+    body { background: transparent; }
+    header, #drop, #fileinfo, #btn-calib, #controls .ctl:not(.tile-control), .footer { display: none !important; }
+    main { padding: 0; }
+    #controls { margin: 0; padding: 6px 12px; gap: 10px; flex-wrap: wrap; align-items: center; }
+    #controls[style*="display: block"] { display: flex !important; }
+    #controls .tile-control { min-width: 85px !important; }
+    #controls #stats { margin: 0; }
+    #controls .btnrow { margin: 0; }
+    #stage-wrap { margin-top: 0; }
+    #stage { min-height: 0; }
+    </style>"""
+    html = html.replace("</head>", marker + "</head>", 1)
+    return ('<iframe title="离线动态二维码" sandbox="allow-scripts" '
+            'style="display:block;width:100%;max-width:940px;height:570px;border:0" '
+            f'srcdoc="{escape(html, quote=True)}"></iframe>')
+
+
+def _sp_transfer_display(path, content):
+    from html import escape
+
+    link = _sp_transfer_link(path, content)
+    scanner = f'<a href="{_SP_SCANNER_URL}" target="_blank" rel="noopener noreferrer">{_sp_t("手机扫描器")}</a>'
+    fallback = link or f'{_sp_t("本地发送页：")}<code>{escape(str(path))}</code>'
+    return f"{scanner} · {fallback}", _sp_inline_sender(content)
 
 
 def sidepng_transfer(path=None):
     """Create an offline QR sender page for the latest %%sp cell."""
-    from html import escape
     from IPython.display import HTML
 
     if not _SP_EXPORTS:
-        raise ValueError("先运行一个 %%sidepng 单元格。")
+        raise ValueError(_sp_t("先运行一个 %%sidepng 单元格。"))
     source, events, number, dest, _ = _SP_EXPORTS["last"]
     saved, content = _sp_write_transfer(source, events, number, Path(dest).expanduser(), path)
-    link = _sp_transfer_link(saved, content)
-    display(HTML(f"已生成：<code>{escape(str(saved))}</code>" + (f" · {link}" if link else "")))
+    info, player = _sp_transfer_display(saved, content)
+    display(HTML(info + player))
     return saved
 
 
@@ -688,7 +864,7 @@ def _sp_magic(line, cell):
     if not web and "png" not in flags and getattr(shell, "kernel", None) is not None:
         try:
             import ipywidgets as W
-            button = W.Button(description="导出 PNG", icon="download", button_style="primary")
+            button = W.Button(description=_sp_t("导出 PNG"), icon="download", button_style="primary")
             status = W.HTML()
         except (ImportError, AttributeError, RuntimeError):
             button = None
@@ -720,7 +896,7 @@ def _sp_magic(line, cell):
         try:
             _sp_export(cell, events, number)
         except (OSError, ValueError) as exc:
-            print(f"合图失败：{exc}")
+            print(f"{_sp_t('合图失败：')}{exc}")
         return
 
     path = Path(dest).expanduser()
@@ -732,59 +908,65 @@ def _sp_magic(line, cell):
         try:
             blob = _sp_png(cell, events, number, archive)
             if len(blob) > _SP_INLINE_DOWNLOAD_LIMIT:
-                raise ValueError("网页内嵌下载限 8 MiB，请用 sidepng_export() 保存。")
+                raise ValueError(_sp_t("网页内嵌下载限 8 MiB，请用 sidepng_export() 保存。"))
             display(HTML(_sp_download_html(blob, path)))
         except Exception as exc:
-            print(f"导出失败：{exc}")
+            print(f"{_sp_t('导出失败：')}{exc}")
         return
 
     def on_export(_):
         from html import escape
 
         button.disabled = True
-        button.description = "正在导出…"
+        button.description = _sp_t("正在导出…")
         status.value = ""
         try:
             blob = _sp_png(cell, events, number, archive)
             path.write_bytes(blob)
-            button.description = "已保存 PNG"
+            button.description = _sp_t("已保存 PNG")
             button.tooltip = str(path)
             link = _sp_download_html(blob, path)
-            status.value = f"已保存：<code>{escape(str(path))}</code>" + (f" · {link}" if link else "")
+            status.value = f"{_sp_t('已保存：')}<code>{escape(str(path))}</code>" + (f" · {link}" if link else "")
         except Exception as exc:
-            button.description = "导出失败"
+            button.description = _sp_t("导出失败")
             button.tooltip = str(exc)
-            status.value = f"导出失败：{escape(str(exc))}"
+            status.value = f"{_sp_t('导出失败：')}{escape(str(exc))}"
         finally:
             button.disabled = False
 
     button.on_click(on_export)
-    optical = W.Button(description="离线扫码传图", icon="qrcode")
+    optical = W.Button(description=_sp_t("离线扫码传图"), icon="qrcode")
+    player = W.HTML()
 
     def on_optical(_):
         from html import escape
 
+        if player.value:
+            player.value = ""
+            optical.description = _sp_t("离线扫码传图")
+            return
         optical.disabled = True
-        optical.description = "正在生成…"
+        optical.description = _sp_t("正在生成…")
         try:
             out, content = _sp_write_transfer(cell, events, number, path)
-            link = _sp_transfer_link(out, content)
-            scanner = f'<a href="{_SP_SCANNER_URL}" target="_blank" rel="noopener noreferrer">手机扫描器</a>'
-            status.value = f"已生成：<code>{escape(str(out))}</code> · " + (f"{link} · " if link else "") + scanner
-            optical.description = "已生成发送页"
+            info, inline = _sp_transfer_display(out, content)
+            status.value = info
+            player.value = inline
+            optical.description = _sp_t("关闭二维码") if inline else _sp_t("已生成发送页")
         except Exception as exc:
-            status.value = f"生成失败：{escape(str(exc))}"
-            optical.description = "生成失败"
+            player.value = ""
+            status.value = f"{_sp_t('生成失败：')}{escape(str(exc))}"
+            optical.description = _sp_t("生成失败")
         finally:
             optical.disabled = False
 
     optical.on_click(on_optical)
     sys.stdout.flush()
     sys.stderr.flush()
-    display(button, optical, status, include=[_SP_WIDGET])
+    display(button, optical, status, player, include=[_SP_WIDGET])
 
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 def load_ipython_extension(ipython):
     """Register the cell magics in the active IPython kernel."""

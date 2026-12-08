@@ -32,12 +32,24 @@ main { padding: 14px 20px 40px; max-width: 1100px; margin: 0 auto; }
 #fileinfo .name { font-weight: 600; word-break: break-all; }
 #fileinfo .detail { color: var(--dim); font-size: 13px; }
 
+#receiver-step { display: grid; justify-items: center; gap: 8px; padding: 14px 8px; text-align: center; }
+#receiver-step[hidden] { display: none; }
+#receiver-step p { margin: 0; }
+#receiver-code { display: block; image-rendering: pixelated; }
+#start-transfer { margin-top: 4px; }
 #stage-wrap { display: none; margin-top: 14px; }
 #stage {
   background: #fff; border-radius: 12px; padding: 12px;
   display: grid; gap: 12px; justify-content: center; align-content: center;
   min-height: 320px;
 }
+#stage { position: relative; }
+#stage #center-repair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+#stage.tiles-4.stack-active { width: max-content; max-width: 100%; margin-inline: auto; padding: 4px; row-gap: 0; }
+#stage #center-stack { position: absolute; inset: 0 auto 0 50%; width: 0; }
+#stage #center-stack canvas { position: absolute; left: 0; transform: translateX(-50%); }
+#stage #center-stack[hidden], #stage #center-stack canvas[hidden] { display: none; }
+#stage #center-repair[hidden] { display: none; }
 #stage canvas { display: block; image-rendering: pixelated; }
 #stage.tiles-1 { grid-template-columns: 1fr; }
 #stage.tiles-2 { grid-template-columns: repeat(2, auto); }
@@ -72,13 +84,35 @@ button:disabled { opacity: .45; cursor: default; }
 <body>
 <script type="application/json" id="sidepng-payload">__SIDEPNG_PAYLOAD__</script>
 <header>
-  <h1>sidepng · 离线扫码传图</h1>
-  <span class="sub">打开手机扫描器，对准动态二维码。传输不需要同一 Wi‑Fi。</span>
+  <h1><span data-sp-text>sidepng · 离线扫码传图</span></h1>
+  <span class="sub"><span data-sp-text>打开手机扫描器，对准动态二维码。传输不需要同一 Wi‑Fi。</span></span>
 </header>
 <main>
+  <section id="receiver-step">
+    <p><strong><span data-sp-text>用手机相机扫码打开接收页</span></strong></p>
+    <canvas id="receiver-code" aria-label="接收页二维码" data-sp-attrs="aria-label"></canvas>
+    <label id="transfer-mode-label" hidden><span data-sp-text>传输方式</span>
+      <select id="transfer-mode">
+        <option value="auto" selected data-sp-text>自动（最小）</option>
+        <option value="original" data-sp-text>原图</option>
+      </select>
+    </label>
+    <p id="transfer-choice" role="status"></p>
+    <label><span data-sp-text>传输编码</span>
+      <select id="wire-encoding">
+        <option value="binary" selected data-sp-text>快速</option>
+        <option value="base45" data-sp-text>兼容</option>
+        <option value="center" data-sp-text>快速＋中央单码（试验）</option>
+        <option value="stack" data-sp-text>快速＋中央四码（试验）</option>
+      </select>
+    </label>
+    <p id="packet-count" aria-live="polite"></p>
+    <button id="start-transfer" class="primary" disabled><span data-sp-text>开始传图</span></button>
+    <p id="receiver-error" role="status"></p>
+  </section>
   <div id="drop" tabindex="0">
-    <strong>合图已随此页面打包</strong>，也可点击选择另一张图片。<br>
-    <span style="font-size:13px">图片只通过屏幕和相机传输，不上传。</span>
+    <strong><span data-sp-text>合图已随此页面打包</span></strong><span data-sp-text>，也可点击选择另一张图片。</span><br>
+    <span style="font-size:13px"><span data-sp-text>图片只通过屏幕和相机传输，不上传。</span></span>
     <input type="file" id="filepick" hidden>
   </div>
 
@@ -90,32 +124,33 @@ button:disabled { opacity: .45; cursor: default; }
   <div id="controls">
     <div class="row">
       <div class="ctl">
-        <label>Density (bytes per QR) <output id="out-block">800</output></label>
-        <input type="range" id="in-block" min="200" max="1700" step="50" value="800">
+        <label><span data-sp-text>Density (bytes per QR)</span> <output id="out-block">1000</output></label>
+        <input type="range" id="in-block" min="200" max="1700" step="50" value="1000">
       </div>
       <div class="ctl">
-        <label>Speed (frames/sec) <output id="out-fps">15</output></label>
+        <label><span data-sp-text>Speed (frames/sec)</span> <output id="out-fps">15</output></label>
         <input type="range" id="in-fps" min="5" max="30" step="1" value="15">
       </div>
-      <div class="ctl" style="min-width:120px;flex:0">
-        <label>Tiles</label>
+      <div class="ctl tile-control" style="min-width:120px;flex:0">
+        <label for="in-tiles"><span data-sp-text>二维码数量</span></label>
         <select id="in-tiles">
-          <option value="1" selected>1</option>
-          <option value="2">2</option>
-          <option value="4">4</option>
+          <option value="1" data-sp-text>单码</option>
+          <option value="2" data-sp-text>双码</option>
+          <option value="4" selected data-sp-text>四码</option>
         </select>
       </div>
       <div class="ctl" style="min-width:120px;flex:0">
-        <label>Error correction</label>
+        <label><span data-sp-text>Error correction</span></label>
         <select id="in-ecc">
-          <option value="L" selected>L (fast)</option>
-          <option value="M">M (robust)</option>
+          <option value="L" selected data-sp-text>L (fast)</option>
+          <option value="M" data-sp-text>M (robust)</option>
         </select>
       </div>
     </div>
     <div class="btnrow">
-      <button id="btn-start" class="primary">▶ 开始播放</button>
-      <button id="btn-calib" title="Streams test frames at several densities; the receiver ranks them and tells you the best setting.">Calibrate densities</button>
+      <button id="btn-start" class="primary"><span data-sp-text>▶ 继续播放</span></button>
+      <button id="btn-receiver"><span data-sp-text>显示接收页二维码</span></button>
+      <button id="btn-calib" title="Streams test frames at several densities; the receiver ranks them and tells you the best setting." data-sp-attrs="title"><span data-sp-text>Calibrate densities</span></button>
     </div>
     <div id="stats"></div>
     <div id="hint"></div>
@@ -124,11 +159,155 @@ button:disabled { opacity: .45; cursor: default; }
   <div id="stage-wrap"><div id="stage" class="tiles-1"></div></div>
 
   <p class="footer">
-    Point the <a href="https://qr.xuanyu.online/" id="rxlink" target="_blank" rel="noopener noreferrer">手机扫描器</a> at this screen. Density too high for the
-    camera? Run <em>Calibrate</em> and read the recommendation off the receiver. Single-file page,
-    zero dependencies — <a href="https://github.com/odcpw/QRtransfer">source</a>.
+    <span data-sp-text>Point the</span> <a href="https://qr.xuanyu.online/v2/binary/" id="rxlink" target="_blank" rel="noopener noreferrer"><span data-sp-text>手机扫描器</span></a> at this screen. Density too high for the
+    camera? Run <em><span data-sp-text>Calibrate</span></em> and read the recommendation off the receiver. Single-file page,
+    zero dependencies — <a href="https://github.com/odcpw/QRtransfer"><span data-sp-text>source</span></a>.
   </p>
 </main>
+<script>
+window.sidepngI18n = (function () {
+  var languages = {
+  "en": {
+    "sidepng · 离线扫码传图": "sidepng · Offline QR transfer",
+    "打开手机扫描器，对准动态二维码。传输不需要同一 Wi‑Fi。": "Point the phone scanner at the animated QR codes. No shared Wi-Fi needed.",
+    "用手机相机扫码打开接收页": "Scan this QR code with your phone camera to open the receiver",
+    "接收页二维码": "Receiver link QR code",
+    "传输方式": "Transfer mode",
+    "自动（最小）": "Automatic (smallest)",
+    "原图": "Original",
+    "传输编码": "QR encoding",
+    "快速": "Fast",
+    "兼容": "Compatible",
+    "快速＋中央单码（试验）": "Fast + 1 center QR (experimental)",
+    "快速＋中央四码（试验）": "Fast + 4 center QRs (experimental)",
+    "开始传图": "Start transfer",
+    "合图已随此页面打包": "The exported image is bundled with this page",
+    "，也可点击选择另一张图片。": ". Click to choose a different image.",
+    "图片只通过屏幕和相机传输，不上传。": "The image travels from screen to camera and is never uploaded.",
+    "Density (bytes per QR)": "Density (bytes per QR)",
+    "Speed (frames/sec)": "Speed (frames/sec)",
+    "二维码数量": "QR codes per screen",
+    "单码": "One code",
+    "双码": "Two codes",
+    "四码": "Four codes",
+    "▶ 继续播放": "▶ Resume",
+    "显示接收页二维码": "Show receiver QR code",
+    "手机扫描器": "Phone scanner",
+    "整张图无损压缩": "Lossless full image",
+    "原图分块无损": "Lossless tiles",
+    "正在准备…": "Preparing…",
+    "图片太大，请在独立发送页提高码密度。": "Image too large. Open the standalone sender and increase QR density.",
+    "中央补包二维码": "Center repair QR code",
+    "中央补包二维码 ": "Center repair QR code ",
+    "⏸ 暂停": "⏸ Pause",
+    "▶ 开始播放": "▶ Start playback",
+    "无法载入合图，请重新导出发送页。": "Could not load the image. Export the sender page again.",
+    "sidepng 扫码接收": "sidepng QR receiver",
+    "请用外部浏览器打开": "Open in your browser",
+    "微信内不启动扫码。请点右上角": "Scanning is unavailable in WeChat. Tap",
+    "，选": "in the top right and select",
+    "在浏览器打开": "Open in Browser",
+    "找不到这个选项？复制链接，在 Safari、Chrome 或系统浏览器中打开。": "If you don’t see that option, copy the link and open it in Safari, Chrome, or your default browser.",
+    "接收页链接": "Receiver link",
+    "复制链接": "Copy link",
+    "链接已复制。请切换到外部浏览器。": "Link copied. Switch to your browser.",
+    "请长按上面的链接，手动复制。": "Touch and hold the link above to copy it.",
+    "sidepng · 扫码与测速": "sidepng · QR receiver",
+    "支持四角数据码和中央补包。": "Supports four corner data codes and center repair codes.",
+    "↻ 请横屏，把四角和中央二维码都放进取景框。": "↻ Turn your phone sideways and fit all QR codes in the frame.",
+    "把四角和中央二维码都放进取景框。": "Fit both the corner and center QR codes in the frame.",
+    "相机未开启。点「开启相机」开始接收。": "Tap Start camera to receive an image.",
+    "开启相机": "Start camera",
+    "重新扫码": "Scan again",
+    "速度": "Speed",
+    "识别率": "Read rate",
+    "扫描": "Scans",
+    "已读帧": "Frames read",
+    "补光灯": "Flashlight",
+    "缩放": "Zoom",
+    "测速档位": "Preset",
+    "有效帧": "Frames read",
+    "有效速度": "Transfer speed",
+    "保存文件": "Save file",
+    "分享": "Share",
+    "接收下一张": "Receive another",
+    "首次加载后可离线接收。": "Works offline after the first visit.",
+    "QRtransfer 源码": "QRtransfer source",
+    "系统识别": "Native scanner",
+    "多码识别 · ZXing": "Multi-code scanner · ZXing",
+    "兼容识别 · 扫不到请切 Base45": "Compatibility scanner · switch to Base45 if needed",
+    "系统识别 · 请用 Base45 兼容编码": "Native scanner · use Base45 compatibility mode",
+    "未知错误": "Unknown error",
+    "扫描中，等待识别二维码…": "Scanning for QR codes…",
+    "多码识别暂不可用，请刷新后重试。": "Multi-code scanning is unavailable. Reload to try again.",
+    "正在校验图片…": "Verifying image…",
+    "接收数据不完整，无法读取文件头。请关闭旧二维码后重扫。": "Incomplete data. Close the old QR codes and scan again.",
+    "接收数据解压失败。请重开扫码页后重试，或在发送端临时切到「原图」。": "Could not decompress the data. Reopen the scanner or switch the sender to Original.",
+    "文件完整性校验失败。请停下旧二维码，再重新开始传图。": "File verification failed. Stop the old QR codes and restart the transfer.",
+    "文件已收齐，但手机无法还原图片。请在发送端切到「原图」。": "The image could not be reconstructed. Switch the sender to Original.",
+    "文件已收齐，但保存失败。请点下方重新扫码。": "Transfer complete, but saving failed. Tap Scan again.",
+    "单码 · 800 B": "One code · 800 B",
+    "双码 · 700 B": "Two codes · 700 B",
+    "四码 · 600 B": "Four codes · 600 B",
+    "单码 · 360 B": "One code · 360 B",
+    "双码 · 500 B": "Two codes · 500 B",
+    "四码 · 稳妥 600 B": "Four codes · robust 600 B",
+    "四码 · 少码 1000 B": "Four codes · fewer codes 1000 B",
+    "已对准，请保持镜头位置不变。": "Camera aligned. Hold it steady.",
+    "起始码已识别，有效数据帧太少。请靠近屏幕重测，也可先用「单码 · 360 B」传图。": "Start code detected, but too few frames were read. Move closer and retry, or use One code · 360 B.",
+    "已识别测速起始码。": "Calibration start code detected.",
+    " · 已按原像素拼回 PNG": " · PNG reconstructed pixel for pixel",
+    " · 手机已排版": " · Rendered on this device",
+    " · 已还原 PNG": " · PNG reconstructed",
+    " · 保存无损 WebP": " · Saved as lossless WebP",
+    " · <span class=\"hash-ok\">完整性校验通过</span>": " · <span class=\"hash-ok\">Integrity check passed</span>",
+    " · <span class=\"hash-bad\">完整性校验失败</span>": " · <span class=\"hash-bad\">Integrity check failed</span>",
+    "正在开启相机…": "Starting camera…",
+    "QRtransfer — Send": "sidepng · Offline QR transfer"
+  },
+  "zh-CN": {
+    "QRtransfer — Send": "sidepng · 离线扫码传图",
+    "Density (bytes per QR)": "码密度（每码字节数）",
+    "Speed (frames/sec)": "播放速度（帧/秒）",
+    "Error correction": "纠错等级",
+    "L (fast)": "L（快速）",
+    "M (robust)": "M（稳妥）",
+    "Calibrate densities": "测试码密度",
+    "Streams test frames at several densities; the receiver ranks them and tells you the best setting.": "发送不同密度的测试码，接收页会给出建议。",
+    "Point the": "请将",
+    "at this screen. Density too high for the camera? Run": "对准这个屏幕。码太密时可运行",
+    "Calibrate": "测速",
+    "and read the recommendation off the receiver. Single-file page, zero dependencies —": "并查看手机上的推荐设置。单文件页面，无需额外依赖。",
+    "source": "源代码",
+    "■ Stop calibration": "■ 停止测速",
+    "Calibration done — read the recommended density off the receiver, set the slider, press Start.": "测速结束。按接收页建议调整密度，然后开始播放。",
+    "<b>Calibrating…</b> watch the receiver": "<b>测速中…</b> 请查看接收页",
+    "blocks <b>": "数据块 <b>",
+    "raw <b>": "理论速度 <b>",
+    "best case <b>~": "最快约 <b>",
+    "shown <b>": "已播放 <b>",
+    "</b> frames in <b>": "</b> 帧，用时 <b>"
+  }
+};
+  var selected = new URLSearchParams(location.search).get('lang');
+  if (!selected) {
+    var payload = document.getElementById('sidepng-payload');
+    if (payload) { try { selected = JSON.parse(payload.textContent).lang; } catch (_) {} }
+  }
+  var lang = /^zh(?:[-_]|$)/i.test(selected || navigator.language || '') ? 'zh-CN' : 'en';
+  var table = languages[lang];
+  document.documentElement.lang = lang;
+  function t(s) { return Object.prototype.hasOwnProperty.call(table,s) ? table[s] : s; }
+  function apply() {
+    document.title = t(document.title);
+    document.querySelectorAll('[data-sp-text]').forEach(function (n) { n.textContent = t(n.textContent); });
+    document.querySelectorAll('[data-sp-attrs]').forEach(function (n) {
+      n.dataset.spAttrs.split(' ').forEach(function (a) { n.setAttribute(a,t(n.getAttribute(a))); });
+    });
+  }
+  return {lang:lang, t:t, apply:apply, pick:function (cn,en) { return lang === 'zh-CN' ? cn : en; }};
+})();
+sidepngI18n.apply();</script>
 
 <script>
 /* --- inlined from vendor/qrcode.js --- */
@@ -150,6 +329,35 @@ button:disabled { opacity: .45; cursor: default; }
 //---------------------------------------------------------------------
 
 var qrcode = function() {
+
+  // sidepng: cache only structure derived from the QR parameters, never file data.
+  var qrLayouts = new Map(), alphaVersions = new Map(), rsTables = new Map();
+
+  function qrParity(data, degree) {
+    var table = rsTables.get(degree);
+    if (!table) {
+      var poly = QRUtil.getErrorCorrectPolynomial(degree);
+      table = new Uint8Array(256 * degree);
+      for (var x=1; x<256; x++) {
+        var logX = QRMath.glog(x);
+        for (var j=0; j<degree; j++) {
+          var c = poly.getAt(j+1);
+          if (c) table[x*degree+j] = QRMath.gexp(logX + QRMath.glog(c));
+        }
+      }
+      rsTables.set(degree, table);
+    }
+    var remainder = new Uint8Array(data.length + degree);
+    remainder.set(data);
+    for (var i=0; i<data.length; i++) {
+      var factor = remainder[i];
+      if (!factor) continue;
+      var start = factor*degree;
+      for (var k=0; k<degree; k++) remainder[i+1+k] ^= table[start+k];
+    }
+    return remainder.subarray(data.length);
+  }
+
 
   //---------------------------------------------------------------------
   // qrcode
@@ -177,6 +385,19 @@ var qrcode = function() {
     var makeImpl = function(test, maskPattern) {
 
       _moduleCount = _typeNumber * 4 + 17;
+      var key = !test && typeof _this.pinMask === 'number'
+        ? _typeNumber + ':' + _errorCorrectionLevel + ':' + maskPattern : null;
+      var saved = key && qrLayouts.get(key);
+      if (saved) {
+        if (_dataCache == null) _dataCache = createData(_typeNumber,_errorCorrectionLevel,_dataList);
+        _modules = saved.rows.map(function(row){return row.slice();});
+        for(var i=0;i<saved.pos.length;i++) {
+          var x=saved.pos[i];
+          var dark=(_dataCache[i>>>3] & (128 >>> (i&7))) !== 0;
+          _modules[x>>>9][(x>>>1)&255] = dark !== Boolean(x&1);
+        }
+        return;
+      }
       _modules = function(moduleCount) {
         var modules = new Array(moduleCount);
         for (var row = 0; row < moduleCount; row += 1) {
@@ -203,7 +424,14 @@ var qrcode = function() {
         _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
       }
 
-      mapData(_dataCache, maskPattern);
+      if (key) {
+        var rows = _modules.map(function(row){return row.slice();}), pos=[];
+        mapData(_dataCache,maskPattern,pos);
+        if (qrLayouts.size>=8) qrLayouts.delete(qrLayouts.keys().next().value);
+        qrLayouts.set(key,{rows:rows,pos:Uint32Array.from(pos)});
+      } else {
+        mapData(_dataCache,maskPattern);
+      }
     };
 
     var setupPositionProbePattern = function(row, col) {
@@ -347,7 +575,7 @@ var qrcode = function() {
       _modules[_moduleCount - 8][8] = (!test);
     };
 
-    var mapData = function(data, maskPattern) {
+    var mapData = function(data, maskPattern, positions) {
 
       var inc = -1;
       var row = _moduleCount - 1;
@@ -372,6 +600,7 @@ var qrcode = function() {
               }
 
               var mask = maskFunc(row, col - c);
+              if (positions) positions.push((row<<9)|((col-c)<<1)|(mask?1:0));
 
               if (mask) {
                 dark = !dark;
@@ -423,15 +652,7 @@ var qrcode = function() {
         }
         offset += dcCount;
 
-        var rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
-        var rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
-
-        var modPoly = rawPoly.mod(rsPoly);
-        ecdata[r] = new Array(rsPoly.getLength() - 1);
-        for (var i = 0; i < ecdata[r].length; i += 1) {
-          var modIndex = i + modPoly.getLength() - ecdata[r].length;
-          ecdata[r][i] = (modIndex >= 0)? modPoly.getAt(modIndex) : 0;
-        }
+        ecdata[r] = qrParity(dcdata[r], ecCount);
       }
 
       var totalCodeCount = 0;
@@ -556,6 +777,23 @@ var qrcode = function() {
     };
 
     _this.make = function() {
+      // A single Alphanumeric segment has a known exact bit count at every version.
+      if (_typeNumber < 1 && _dataList.length === 1 && _dataList[0].getMode() === QRMode.MODE_ALPHA_NUM) {
+        var len = _dataList[0].getLength();
+        var cacheKey = _errorCorrectionLevel + ':' + len;
+        var v = alphaVersions.get(cacheKey);
+        if (!v) {
+          var bits = 4 + Math.floor(len/2)*11 + (len%2)*6;
+          for (v=1;v<40;v++) {
+            var blocks=QRRSBlock.getRSBlocks(v,_errorCorrectionLevel), capacity=0;
+            for(var b=0;b<blocks.length;b++) capacity+=blocks[b].dataCount;
+            if (bits + QRUtil.getLengthInBits(QRMode.MODE_ALPHA_NUM,v) <= capacity*8) break;
+          }
+          if (alphaVersions.size>=64) alphaVersions.delete(alphaVersions.keys().next().value);
+          alphaVersions.set(cacheKey,v);
+        }
+        _typeNumber=v;
+      }
       if (_typeNumber < 1) {
         var typeNumber = 1;
 
@@ -1865,7 +2103,7 @@ var qrcode = function() {
 
     var _mode = QRMode.MODE_8BIT_BYTE;
     var _data = data;
-    var _bytes = qrcode.stringToBytes(data);
+    var _bytes = typeof data === 'string' ? qrcode.stringToBytes(data) : data;
 
     var _this = {};
 
@@ -2379,6 +2617,20 @@ var qrcode = function() {
 
   //---------------------------------------------------------------------
   // returns qrcode function.
+
+  qrcode.sameSizePayload = function(legacyBlock, ecc) {
+    var level=QRErrorCorrectionLevel[ecc], legacyLen=legacyBlock+22;
+    var chars=Math.floor(legacyLen/2)*3+(legacyLen%2)*2;
+    var alpha=11*Math.floor(chars/2)+6*(chars%2);
+    for (var v=1;v<=40;v++) {
+      var bits=8*QRRSBlock.getRSBlocks(v,level).reduce(function(n,b){return n+b.dataCount;},0);
+      if (alpha+4+QRUtil.getLengthInBits(QRMode.MODE_ALPHA_NUM,v)<=bits) {
+        var cap=Math.floor((bits-4-QRUtil.getLengthInBits(QRMode.MODE_8BIT_BYTE,v))/8);
+        return {version:v, block:cap-14};
+      }
+    }
+    return null;
+  };
 
   return qrcode;
 }();
@@ -2898,13 +3150,17 @@ var qrcode = function() {
 'use strict';
 /* global qrcode, QRB */
 (function () {
+  var t = sidepngI18n.t, pick = sidepngI18n.pick;
   var $ = function (id) { return document.getElementById(id); };
   var els = {
     drop: $('drop'), pick: $('filepick'), info: $('fileinfo'),
     controls: $('controls'), stageWrap: $('stage-wrap'), stage: $('stage'),
     block: $('in-block'), fps: $('in-fps'), tiles: $('in-tiles'), ecc: $('in-ecc'),
     outBlock: $('out-block'), outFps: $('out-fps'),
-    start: $('btn-start'), calib: $('btn-calib'), stats: $('stats'), hint: $('hint')
+    start: $('btn-start'), calib: $('btn-calib'), stats: $('stats'), hint: $('hint'),
+    receiver: $('receiver-step'), receiverCode: $('receiver-code'),
+    receiverStart: $('start-transfer'), receiverError: $('receiver-error'),
+    mode: $('transfer-mode'), choice: $('transfer-choice')
   };
 
   var state = {
@@ -2949,42 +3205,107 @@ var qrcode = function() {
     } catch (e) { return null; }
   }
 
-  async function loadFile(file) {
-    stop();
+  async function packFile(file, name) {
     var raw = new Uint8Array(await file.arrayBuffer());
     var hash = await sha256hex(raw);
-    var packed = raw, z = 0;
-    var gz = await gzip(raw);
-    if (gz && gz.length < raw.length * 0.97) { packed = gz; z = 1; }
-    var meta = { n: file.name, t: file.type || 'application/octet-stream', s: raw.length };
+    var packed = raw;
+    var meta = { n: name, t: file.type || 'application/octet-stream', s: raw.length };
     if (hash) meta.h = hash;
-    if (z) meta.z = 1;
+    var gz = await gzip(raw);
     var container = QRB.packContainer(meta, packed);
-    state.file = { name: file.name, size: raw.length, container: container, z: z };
-    els.info.querySelector('.name').textContent = file.name;
-    els.info.querySelector('.detail').textContent =
-      humanSize(raw.length) + (z ? ' → ' + humanSize(container.length) + ' gzipped' : '') +
-      (hash ? ' · sha256 ' + hash.slice(0, 12) + '…' : '');
+    if (gz) {
+      var compressedContainer = QRB.packContainer(Object.assign({}, meta, {z: 1}), gz);
+      if (compressedContainer.length < container.length) container = compressedContainer;
+    }
+    return {name: name, size: raw.length, type: meta.t, container: container};
+  }
+
+  var packedChoices = null, loadId = 0;
+  function chooseMode() {
+    if (!packedChoices) return;
+    var selected = packedChoices.original;
+    if (els.mode.value === 'auto') {
+      packedChoices.alternatives.forEach(function (entry) {
+        if (entry.container.length < selected.container.length) selected = entry;
+      });
+    }
+    state.file = selected;
+    var label = {
+      'application/vnd.sidepng.webp': t('整张图无损压缩'),
+      'application/vnd.sidepng.tiles-v1+binary': t('原图分块无损')
+    }[selected.type] || t('原图');
+    els.choice.textContent = label + ' · ' + humanSize(selected.container.length);
+    els.info.querySelector('.name').textContent = selected.name;
+    els.info.querySelector('.detail').textContent = els.choice.textContent;
     els.info.style.display = 'block';
-    els.controls.style.display = 'block';
-    els.stageWrap.style.display = 'block';
     rebuildEncoder();
+  }
+  els.mode.addEventListener('change', chooseMode);
+
+  async function loadFile(file, alternatives) {
+    var id = ++loadId;
+    receiverStep();
+    packedChoices = null;
+    state.file = state.encoder = null;
+    els.choice.textContent = t('正在准备…');
+    els.receiverStart.disabled = true;
+    var choices = await Promise.all([packFile(file, file.name)].concat(
+      (alternatives || []).map(function (f) { return packFile(f, file.name); })));
+    if (id !== loadId) return;
+    packedChoices = {original: choices[0], alternatives: choices.slice(1)};
+    $('transfer-mode-label').hidden = choices.length < 2;
+    els.mode.value = 'auto';
+    chooseMode();
+  }
+
+  // Compact SD frame: marker(2), session(2), file size(3), sequence(3),
+  // CRC32(4), payload. Block length and k are inferred by the receiver.
+  function compactPacket(legacy) {
+    var legacyHeader=new DataView(legacy.buffer,legacy.byteOffset,22);
+    var len=legacyHeader.getUint32(10), seq=legacyHeader.getUint32(14);
+    if (len>0xffffff || seq>0xffffff) throw new Error('Binary frame capacity exceeded');
+    var compact=new Uint8Array(14 + legacy.length - 22), d=new DataView(compact.buffer);
+    compact[0]=0xa7;compact[1]=0x52;
+    d.setUint16(2,legacyHeader.getUint16(4));
+    compact[4]=len>>>16;compact[5]=len>>>8;compact[6]=len;
+    compact[7]=seq>>>16;compact[8]=seq>>>8;compact[9]=seq;
+    compact.set(legacy.subarray(22),14);
+    d.setUint32(10,QRB.crc32(compact));
+    return compact;
   }
 
   function rebuildEncoder() {
     if (!state.file) return;
     var blockLen = +els.block.value;
+    state.wireVersion = null;
+    state.halfSeq=0;
+    state.auxPair=0;
+    state.auxPart=0;
+    state.auxCache=[];
+    state.auxUnit=0;
+    state.centerPacket=null;
+    if ($('wire-encoding').value !== 'base45' && state.file.container.length <= 0xffffff) {
+      var fit = qrcode.sameSizePayload(blockLen, els.ecc.value);
+      if (fit && fit.block >= blockLen) { blockLen=fit.block; state.wireVersion=fit.version; }
+    }
     state.session = (crypto.getRandomValues ?
       crypto.getRandomValues(new Uint16Array(1))[0] : (Math.random() * 65536) | 0);
     try {
       state.encoder = new QRB.FountainEncoder(state.file.container, blockLen, state.session);
     } catch (e) {
       els.hint.style.display = 'block';
-      els.hint.textContent = 'File too large for this density — raise the density slider. (' + e.message + ')';
+      els.hint.textContent = pick('图片太大，请提高码密度。','File too large for this density. Increase QR density.') + ' (' + e.message + ')';
       state.encoder = null;
+      els.receiverStart.disabled = true;
+      $('packet-count').textContent = '';
+      els.receiverError.textContent = t('图片太大，请在独立发送页提高码密度。');
       return;
     }
     els.hint.style.display = 'none';
+    els.receiverError.textContent = '';
+    els.receiverStart.disabled = false;
+    var total = state.encoder.k, tiles = +els.tiles.value;
+    $('packet-count').textContent = pick('每码 '+blockLen+' B · 首轮 '+total+' 个码 · 约 '+Math.ceil(total/tiles)+' 屏', blockLen+' B per code · '+total+' codes in the first pass · ~'+Math.ceil(total/tiles)+' screens');
     state.seq = 0;
     state.shown = 0;
     state.qrVersion = 0;
@@ -2992,9 +3313,13 @@ var qrcode = function() {
   }
 
   // ------------------------------------------------------------ rendering
+  function centerMode() { return /^(center|stack)$/.test($('wire-encoding').value) && !state.calibrating; }
   function buildTiles() {
     var n = +els.tiles.value;
-    els.stage.className = 'tiles-' + n;
+    els.stage.style.columnGap='';
+    state.centerCanvas=null;
+    state.centerStack=null;
+    els.stage.className = 'tiles-' + n + (centerMode() && n===4 && state.wireVersion!==null && $('wire-encoding').value==='stack' ? ' stack-active' : '');
     els.stage.textContent = '';
     state.tileCanvases = [];
     for (var i = 0; i < n; i++) {
@@ -3002,38 +3327,188 @@ var qrcode = function() {
       els.stage.appendChild(c);
       state.tileCanvases.push(c);
     }
+    if (centerMode() && n===4 && state.wireVersion!==null) {
+      if ($('wire-encoding').value==='stack') {
+        var rack=state.centerStack=document.createElement('div');
+        rack.id='center-stack';
+        rack.hidden=true;
+        for (var lane=0;lane<4;lane++) {
+          var c=document.createElement('canvas');
+          c.setAttribute('aria-label',t('中央补包二维码 ')+(lane+1));
+          rack.appendChild(c);
+        }
+        els.stage.appendChild(rack);
+        return;
+      }
+      var extra=state.centerCanvas=document.createElement('canvas');
+      extra.id='center-repair';
+      extra.hidden=true;
+      extra.setAttribute('aria-label',t('中央补包二维码'));
+      els.stage.appendChild(extra);
+    }
   }
 
-  function renderQR(canvas, text) {
-    var qr = qrcode(0, els.ecc.value);
+  function renderQR(canvas, text, version) {
+    var qr = qrcode(version || 0, els.ecc.value);
     qr.pinMask = 4; // skip best-mask search; ~8x faster, decoders don't care
-    qr.addData(text, 'Alphanumeric');
+    qr.addData(text, version ? 'Byte' : 'Alphanumeric');
     qr.make();
     var m = qr.getModuleCount();
     state.qrVersion = (m - 17) / 4;
-    var quiet = 4;
-    var total = m + quiet * 2;
+
     var n = +els.tiles.value;
-    var stageW = els.stage.clientWidth - 24 - (n > 1 ? 12 : 0);
+    var stageW = (state.centerStack ? els.stageWrap.clientWidth : els.stage.clientWidth) - 24 - (n > 1 ? 12 : 0);
     var perTile = n > 1 ? stageW / 2 : stageW;
     var maxCss = Math.min(perTile, window.innerHeight * (n > 2 ? 0.42 : 0.8));
+    paintQR(canvas, qr, maxCss);
+  }
+
+  // Paint one pixel per module into a tiny reusable canvas, then scale without smoothing.
+  var qrPaintBuffers = new Map();
+  function paintQR(canvas, qr, maxCss, exactPx) {
+    var m = qr.getModuleCount(), quiet = 4, total = m+quiet*2;
     var dpr = window.devicePixelRatio || 1;
-    var cell = Math.max(1, Math.floor((maxCss * dpr) / total));
-    var px = cell * total;
-    if (canvas.width !== px) { canvas.width = px; canvas.height = px; }
-    canvas.style.width = (px / dpr) + 'px';
-    canvas.style.height = (px / dpr) + 'px';
-    var ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, px, px);
-    ctx.fillStyle = '#000';
-    for (var r = 0; r < m; r++) {
-      for (var col = 0; col < m; col++) {
-        if (qr.isDark(r, col)) {
-          ctx.fillRect((col + quiet) * cell, (r + quiet) * cell, cell, cell);
-        }
-      }
+    var cell = Math.max(1, Math.floor((maxCss*dpr)/total));
+    var px = exactPx || cell*total;
+    if (canvas.width!==px || canvas.height!==px) {
+      canvas.width=px; canvas.height=px;
     }
+    canvas.style.width=(px/dpr)+'px';
+    canvas.style.height=(px/dpr)+'px';
+    if (!qrPaintBuffers.has(total)) {
+      var backing=document.createElement('canvas');
+      backing.width=backing.height=total;
+      var small=backing.getContext('2d',{alpha:false});
+      var image=small.createImageData(total,total);
+      if (qrPaintBuffers.size>=8) qrPaintBuffers.clear();
+      qrPaintBuffers.set(total,{backing:backing,ctx:small,image:image,words:new Uint32Array(image.data.buffer)});
+    }
+    var b=qrPaintBuffers.get(total), words=b.words;
+    var black=(new Uint8Array(new Uint32Array([1]).buffer)[0]===1) ? 0xff000000 : 0x000000ff;
+    words.fill(0xffffffff);
+    for (var row=0; row<m; row++) {
+      var off=(row+quiet)*total+quiet;
+      for (var col=0;col<m;col++) if (qr.isDark(row,col)) words[off+col]=black;
+    }
+    b.ctx.putImageData(b.image,0,0);
+    var dest=canvas.getContext('2d');
+    dest.imageSmoothingEnabled=false;
+    dest.drawImage(b.backing,0,0,px,px);
+  }
+
+  function halfPacket(frame, index) {
+    var mid=Math.floor((frame.length-14)/2);
+    var part=index ? frame.subarray(14+mid) : frame.subarray(14,14+mid);
+    var out=new Uint8Array(15+part.length);
+    out.set([0xa7,0x53,index]);
+    out.set(frame.subarray(2,14),3);
+    out.set(part,15);
+    return out;
+  }
+
+  function pairedRepairIds(k, pair) {
+    // Consume opposite ends of a fresh numbered window, then start a new window.
+    var span=Math.max(2,2*Math.ceil(k/2)), half=span/2;
+    var start=0x800000+Math.floor(pair/half)*span, offset=pair%half;
+    return [start+offset,start+span-1-offset];
+  }
+
+  function renderStack() {
+    var rack=state.centerStack, main=state.tileCanvases[0];
+    var dpr=window.devicePixelRatio||1, corner=parseFloat(main.style.width);
+    var gap=els.stageWrap.clientWidth-8-2*corner;
+    var cornerQuiet=4*corner/(state.wireVersion*4+25);
+    var pair=pairedRepairIds(state.encoder.k,state.auxPair);
+    if (pair[1]>0xffffff || gap<1) {
+      rack.hidden=true; els.stage.style.columnGap='0'; return;
+    }
+    if (!state.auxUnit) {
+      var sample=qrcode(0,'L');
+      sample.pinMask=4;
+      sample.addData(new Uint8Array(15+Math.ceil(state.encoder.blockLen/2)),'Byte');
+      sample.make();
+      state.auxUnit=sample.getModuleCount()+8;
+    }
+    var unit=state.auxUnit, maxPx=Math.min(Math.floor(gap*dpr),Math.floor(unit*main.width/(state.wireVersion*4+25)));
+    var count=0, centralPx=0;
+    for (var n=4;n>=1;n=(n===4?2:n-1)) {
+      // Fit to integral device pixels rather than stepping an entire QR module size at once.
+      // Nearest-neighbor scaling writes crisp module edges, and the quiet area remains in the image.
+      var heightPx=n===4 ? Math.floor((corner-2*cornerQuiet-2)*dpr*unit/(2*(unit-4))) :
+        Math.floor(corner*dpr);
+      var fit=Math.min(maxPx,heightPx);
+      if (fit>=unit*2) { count=n; centralPx=fit; break; }
+    }
+    if (!count) { rack.hidden=true; els.stage.style.columnGap='0'; return; }
+    // Only reserve the column the central symbols actually need. The quiet zones live inside each canvas.
+    els.stage.style.columnGap=(centralPx/dpr)+'px';
+    var stageRect=els.stage.getBoundingClientRect();
+    var rows=[main.getBoundingClientRect(),state.tileCanvases[2].getBoundingClientRect()];
+    for (var i=0;i<4;i++) {
+      var canvas=rack.children[i];
+      canvas.hidden=i>=count;
+      if (i>=count) continue;
+      var group=count===4 ? i>>1 : 0;
+      var part=count>1 ? i%2 : state.auxPart;
+      var serial=pair[group], cached=state.auxCache[group];
+      if (!cached || cached.serial!==serial) {
+        cached={serial:serial,bytes:compactPacket(state.encoder.frame(serial))};
+        state.auxCache[group]=cached;
+      }
+      var qr=qrcode(0,'L');
+      qr.pinMask=4;
+      qr.addData(halfPacket(cached.bytes,part),'Byte');
+      qr.make();
+      var size=centralPx/dpr, smallQuiet=Math.round(4*centralPx/(qr.getModuleCount()+8))/dpr, top;
+      if (count===4) {
+        var row=rows[group], guide=cornerQuiet-smallQuiet;
+        top=(i%2 ? row.bottom-guide-size : row.top+guide)-stageRect.top;
+      } else if (count===2) {
+        top=(rows[i].top+rows[i].bottom-size)/2-stageRect.top;
+      } else {
+        top=(stageRect.height-size)/2;
+      }
+      canvas.style.top=(Math.round(top*dpr)/dpr)+'px';
+      paintQR(canvas,qr,size,centralPx);
+    }
+    rack.hidden=false;
+    if (count===1) {
+      if (state.auxPart) state.auxPair++;
+      state.auxPart^=1;
+    } else {
+      state.auxPair++;
+      state.auxPart=0;
+    }
+  }
+
+  function renderCenter() {
+    if (state.centerStack) { renderStack(); return; }
+    var canvas=state.centerCanvas;
+    if (!canvas) return;
+    // Leave corner symbol sizes alone. Fit the central symbol into unused width.
+    var main=state.tileCanvases[0], dpr=window.devicePixelRatio||1;
+    var gap=els.stage.clientWidth-24-2*parseFloat(main.style.width)-16;
+    var serial=0x800000+Math.floor(state.halfSeq/2), part=state.halfSeq%2;
+    if (serial>0xffffff || gap<1) {
+      canvas.hidden=true; els.stage.style.columnGap=''; return;
+    }
+    var qr=qrcode(0,'L');
+    qr.pinMask=4;
+    if (!state.centerPacket || state.centerPacketSerial!==serial) {
+      state.centerPacket=compactPacket(state.encoder.frame(serial));
+      state.centerPacketSerial=serial;
+    }
+    qr.addData(halfPacket(state.centerPacket,part),'Byte');
+    qr.make();
+    var unit=qr.getModuleCount()+8, cornerUnit=state.wireVersion*4+25;
+    var scale=Math.min(Math.floor(gap*dpr/unit),Math.floor(main.width/cornerUnit));
+    if (scale<2) {
+      canvas.hidden=true; els.stage.style.columnGap=''; return;
+    }
+    els.stage.style.columnGap=Math.floor(gap)+'px';
+    paintQR(canvas,qr,(scale*unit+0.01)/dpr);
+    canvas.hidden=false;
+    state.halfSeq++;
   }
 
   // ------------------------------------------------------------- playback
@@ -3047,9 +3522,12 @@ var qrcode = function() {
       } else {
         frameBytes = state.encoder.frame(state.seq++);
       }
-      renderQR(state.tileCanvases[i], QRB.base45Encode(frameBytes));
+      var compact = !state.calibrating && state.wireVersion !== null && state.seq <= 0xffffff;
+      renderQR(state.tileCanvases[i], compact ? compactPacket(frameBytes) : QRB.base45Encode(frameBytes),
+               compact ? state.wireVersion : 0);
       state.shown++;
     }
+    renderCenter();
     if (state.shown % 10 < n) updateStats();
   }
 
@@ -3060,7 +3538,7 @@ var qrcode = function() {
     state.playing = true;
     state.startedAt = performance.now();
     state.shown = 0;
-    els.start.textContent = '⏸ Pause';
+    els.start.textContent = t('⏸ 暂停');
     state.timer = setInterval(tick, 1000 / +els.fps.value);
     acquireWakeLock();
     tick();
@@ -3074,8 +3552,8 @@ var qrcode = function() {
     stopTimer();
     state.playing = false;
     state.calibrating = false;
-    els.start.textContent = '▶ 开始播放';
-    els.calib.textContent = 'Calibrate densities';
+    els.start.textContent = t('▶ 开始播放');
+    els.calib.textContent = t('Calibrate densities');
     releaseWakeLock();
   }
 
@@ -3090,7 +3568,7 @@ var qrcode = function() {
       session: (Math.random() * 65536) | 0,
       seq: 0
     };
-    els.calib.textContent = '■ Stop calibration';
+    els.calib.textContent = t('■ Stop calibration');
     play();
   }
 
@@ -3100,7 +3578,7 @@ var qrcode = function() {
     if (level >= CALIB_LEVELS.length) {
       stop();
       els.hint.style.display = 'block';
-      els.hint.textContent = 'Calibration done — read the recommended density off the receiver, set the slider, press Start.';
+      els.hint.textContent = t('Calibration done — read the recommended density off the receiver, set the slider, press Start.');
       updateStats();
       return null;
     }
@@ -3120,19 +3598,19 @@ var qrcode = function() {
     if (!state.file && !state.calibrating) { els.stats.textContent = ''; return; }
     var parts = [];
     if (state.calibrating) {
-      parts.push('<b>Calibrating…</b> watch the receiver');
+      parts.push(t('<b>Calibrating…</b> watch the receiver'));
     } else if (state.encoder) {
-      var blockLen = +els.block.value, fps = +els.fps.value, tiles = +els.tiles.value;
+      var blockLen = state.encoder.blockLen, fps = +els.fps.value, tiles = +els.tiles.value;
       var raw = blockLen * fps * tiles;
       var cycle = state.encoder.k / (fps * tiles);
-      parts.push('blocks <b>' + state.encoder.k + '</b>');
+      parts.push(t('blocks <b>') + state.encoder.k + '</b>');
       parts.push('QR v<b>' + (state.qrVersion || '?') + '</b>');
-      parts.push('raw <b>' + humanSize(raw) + '/s</b>');
-      parts.push('best case <b>~' + (cycle < 60 ? cycle.toFixed(1) + ' s' : (cycle / 60).toFixed(1) + ' min') + '</b>');
+      parts.push(t('raw <b>') + humanSize(raw) + '/s</b>');
+      parts.push(t('best case <b>~') + (cycle < 60 ? cycle.toFixed(1) + ' s' : (cycle / 60).toFixed(1) + ' min') + '</b>');
     }
     if (state.playing) {
       var el = (performance.now() - state.startedAt) / 1000;
-      parts.push('shown <b>' + state.shown + '</b> frames in <b>' + el.toFixed(0) + ' s</b>');
+      parts.push(t('shown <b>') + state.shown + t('</b> frames in <b>') + el.toFixed(0) + ' s</b>');
     }
     els.stats.innerHTML = parts.join(' · ');
   }
@@ -3147,6 +3625,29 @@ var qrcode = function() {
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible' && state.playing) acquireWakeLock();
   });
+
+  function receiverStep() {
+    stop();
+    els.receiver.hidden = false;
+    els.controls.style.display = 'none';
+    els.stageWrap.style.display = 'none';
+  }
+  function paintReceiverCode() {
+    var qr = qrcode(0, 'M');
+    qr.addData($('rxlink').getAttribute('href'), 'Byte');
+    qr.make();
+    paintQR(els.receiverCode, qr, Math.min(232, els.receiver.clientWidth - 16));
+  }
+  paintReceiverCode();
+
+  els.receiverStart.addEventListener('click', function () {
+    if (!state.encoder) return;
+    els.receiver.hidden = true;
+    els.controls.style.display = 'block';
+    els.stageWrap.style.display = 'block';
+    play();
+  });
+  $('btn-receiver').addEventListener('click', receiverStep);
 
   // --------------------------------------------------------------- events
   els.drop.addEventListener('click', function () { els.pick.click(); });
@@ -3184,17 +3685,33 @@ var qrcode = function() {
     updateStats();
   });
   els.tiles.addEventListener('change', function () { if (state.playing) play(); else buildTiles(); });
-  els.ecc.addEventListener('change', function () { updateStats(); });
+  $('wire-encoding').addEventListener('change',function () {
+    $('rxlink').href='https://qr.xuanyu.online/v2/'+(centerMode() ? ($('wire-encoding').value==='stack' ? 'stack/' : 'center/') : 'binary/');
+    paintReceiverCode();
+    rebuildEncoder();
+  });
+  els.ecc.addEventListener('change', function () {
+    if (state.calibrating) return;
+    var wasPlaying=state.playing;
+    rebuildEncoder();
+    if (wasPlaying) play(); else updateStats();
+  });
 
   var embedded = document.getElementById('sidepng-payload');
   if (embedded) {
     Promise.resolve().then(function () {
       var payload = JSON.parse(embedded.textContent);
-      var bytes = Uint8Array.from(atob(payload.base64), function (c) { return c.charCodeAt(0); });
-      return loadFile(new File([bytes], payload.name, {type: 'image/png'}));
-    }).catch(function () { document.getElementById('drop').textContent = '无法载入合图，请重新导出发送页。'; });
+      function asFile(base64, type) {
+        var bytes = Uint8Array.from(atob(base64), function (c) { return c.charCodeAt(0); });
+        return new File([bytes], payload.name, {type: type});
+      }
+      var candidates = Object.entries(payload.auto || {}).flatMap(function (entry) {
+        return [].concat(entry[1]).map(function (b64) { return asFile(b64, entry[0]); });
+      });
+      return loadFile(asFile(payload.base64, 'image/png'), candidates);
+    }).catch(function () { els.receiverError.textContent = t('无法载入合图，请重新导出发送页。'); });
   }
-  window.addEventListener('resize', function () { /* next tick re-renders at new size */ });
+  window.addEventListener('resize', function () { if (!els.receiver.hidden) paintReceiverCode(); });
 })();
 </script>
 

@@ -59,7 +59,7 @@ with TemporaryDirectory() as temp:
     with Image.open(BytesIO(content)) as im:
         im.verify()
     assert b"spNg" not in content
-    assert 'href="https://qr.xuanyu.online/"' in html
+    assert 'href="https://qr.xuanyu.online/v2/binary/"' in html
     assert not re.search(r'<script[^>]*\ssrc=', html)
     escaped = sidepng._sp_sender_html(content, "</script><img>.png").decode("utf-8")
     assert '</script><img>.png' not in escaped
